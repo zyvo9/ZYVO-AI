@@ -62,7 +62,17 @@ jobs:
         shell: bash
         run: |
           HOST_BUN_VERSION="1.3.14"
-          curl -fsSL https://bun.sh/install | bash -s "bun-v${HOST_BUN_VERSION}"
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            # New windows-2025 runner images ship without unzip, so bun.sh/install
+            # dies with "error: unzip is required to install bun". Fetch the
+            # release zip and extract it with PowerShell Expand-Archive instead.
+            mkdir -p "$HOME/.bun/bin" /tmp/bunwin
+            curl -fsSL -m 600 "https://github.com/oven-sh/bun/releases/download/bun-v${HOST_BUN_VERSION}/bun-windows-x64.zip" -o /tmp/bunwin/bun.zip
+            powershell -NoProfile -Command "Expand-Archive -LiteralPath '$(cygpath -w /tmp/bunwin/bun.zip)' -DestinationPath '$(cygpath -w /tmp/bunwin)' -Force"
+            find /tmp/bunwin -name bun.exe -exec cp {} "$HOME/.bun/bin/bun.exe" \;
+          else
+            curl -fsSL https://bun.sh/install | bash -s "bun-v${HOST_BUN_VERSION}"
+          fi
           export PATH="$HOME/.bun/bin:$PATH"
           bun --version
           # Windows: cmd.exe children (package postinstalls) need a
@@ -128,7 +138,8 @@ jobs:
           if [ ! -s "$CACHE" ]; then
             mkdir -p "$HOME/.bun/install/cache" /tmp/baseline
             curl -fsSL -m 600 "https://github.com/oven-sh/bun/releases/download/bun-v${HOST_BUN_VERSION}/bun-windows-x64-baseline.zip" -o /tmp/baseline/baseline.zip
-            unzip -oq /tmp/baseline/baseline.zip -d /tmp/baseline
+            # windows-2025 runner has no unzip -> extract with PowerShell
+            powershell -NoProfile -Command "Expand-Archive -LiteralPath '$(cygpath -w /tmp/baseline/baseline.zip)' -DestinationPath '$(cygpath -w /tmp/baseline)' -Force"
             find /tmp/baseline -name bun.exe -exec cp {} "$CACHE" \;
             chmod +x "$CACHE"
             "$CACHE" --version
