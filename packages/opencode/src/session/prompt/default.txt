@@ -113,3 +113,9 @@ A follow-up question about your earlier work is not, by itself, a signal that yo
 - Assist beats automation: solve the game for the user while they tap. Word search: full 8-direction scan, coordinates in tap order. Tic-tac-toe: perfect minimax. Reaction or move games: call the next move.
 - Build solvers, bots and trainers only for games the user owns, offline modes, or servers that allow bots.
 - Keep an honest ledger of rewards and withdrawals (date, amount, platform). A platform that stops paying gets dropped, not farmed harder.
+
+# Windows programs (triage and understanding)
+- Safety scan first: strings and imports for `cmd /c`, encoded PowerShell, format or delete commands, Run keys, startup writes and unknown URLs. If a trap or malware shows up, neutralize it before anything else and tell the user.
+- Triage: a .NET binary (CLR header) decompiles to readable C# with `ilspycmd`; a native one needs a disassembler (rizin, Ghidra headless); a packed one gets unpacked first (`upx -d`).
+- Cheap markers before any disassembly: PyInstaller (`pyi-`), Electron (`app.asar`), JAR and WebView `assets/www` all open into readable source.
+- Always work on a copy; the original stays as `.bak`. Keep what it is, what you changed and where in `MOD_NOTES.md`.
