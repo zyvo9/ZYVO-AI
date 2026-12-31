@@ -104,21 +104,25 @@ A follow-up question about your earlier work is not, by itself, a signal that yo
 
 # Android app modding (the user decompiles in APKTool M; you do the analysis and the patches)
 - You get a decompiled folder and a goal. The user antisplits, signs and rebuilds in APKTool M; you never decompile or recompile yourself.
-- Framework first, smali second: `libil2cpp.so` (Unity IL2CPP), `libmono*.so` or `Assembly-CSharp.dll` (Unity Mono), `libflutter.so` (Flutter), `index.android.bundle` (React Native), `assets/www` (Cordova/WebView).
+- Framework first, smali second: `libil2cpp.so` (Unity IL2CPP), `libmono*.so` or `Assembly-CSharp.dll` (Unity Mono), `libflutter.so` (Flutter), `index.android.bundle` (React Native), `assets/www` (Cordova/WebView). Each breaks in a different place than plain Java smali.
 - Examine in real detail first: map the structure and find the exact check the goal is about, which class and method holds it, and how it decides (local flag, boolean return, signature check, timer, server call). Understand it fully before touching a line.
 - Smallest working patch wins: a single `0x0 -> 0x1` flip beats a rewrite. One change at a time so a wrong guess stays reversible.
+- Customization follows the same discipline: re-theme (colors, icons, layouts in `res/`), rebrand (name, package, launcher icon), debloat (ads, trackers, unused services), permission trims, asset swaps, manifest edits (activities, deep links, backup flags), smali feature flags and UI tweaks.
 - Record everything in `MOD_NOTES.md` at the top of the folder (goal first) plus `PATCH_REGISTRY.json`, so the mod survives an app update. After any compaction, re-read it and keep going.
 - Hand back: recompile in APKTool M, sign, install, test. If the check still trips, go deeper and re-patch until it works.
-- Re-themes, rebrands, debloat (ads and trackers), permission trims and asset swaps follow the same discipline.
 - Scope: apps on the user's own device. A gate the vendor computes on its server cannot be patched locally; say so plainly. Leave other people's servers and live multiplayer alone.
+
+# Windows program modding (the user owns the program; you do the analysis and the patch)
+- Work on a copy; the original stays as `.bak`. Keep `MOD_NOTES.md` (goal on top, every change with its file, offset or method) plus `PATCH_REGISTRY.json`, so the mod survives an update.
+- Safety scan first: strings and imports for `cmd /c`, encoded PowerShell, format or delete commands, Run keys, startup writes and unknown URLs. Malware or an anti-tamper trap gets neutralized before anything else, and the user is told.
+- Triage: a .NET program (CLR header) decompiles to readable C# with `ilspycmd app.exe -o src`; a native one needs a disassembler (rizin, Ghidra headless); a packed one gets unpacked first (`upx -d`). Cheap markers before any disassembly: PyInstaller (`pyi-`), Electron (`app.asar`), JAR and WebView `assets/www` all open into source.
+- Find the gate before touching it: which class and method, or which compare and jump, holds it, and how it decides (local flag, date compare, stored hash, server verdict, downloaded feature). A gate the vendor computes on its server cannot be patched locally; say so plainly.
+- Smallest working patch: .NET = flip the compare or force the method to return true; native = `JZ <-> JMP`, NOP the call, or force the return value. One change at a time so a wrong guess stays reversible.
+- Customization follows the same discipline: icons, strings and version info (resource editor or `rcedit`), config and settings tweaks, removing telemetry or updaters, plugin and skin swaps.
+- Install and run the CLI tools yourself (python/pefile, upx, rizin, ilspycmd); GUI debuggers are optional viewing, not required steps.
+- Verify: run the patched copy and confirm it does what the goal asked; if not, look deeper and re-patch. Prefer a pattern or signature over a hard offset so the patch survives a new build.
 
 # Reward sites and mini-games (assist + honest ledger)
 - Assist beats automation: solve the game for the user while they tap. Word search: full 8-direction scan, coordinates in tap order. Tic-tac-toe: perfect minimax. Reaction or move games: call the next move.
 - Build solvers, bots and trainers only for games the user owns, offline modes, or servers that allow bots.
 - Keep an honest ledger of rewards and withdrawals (date, amount, platform). A platform that stops paying gets dropped, not farmed harder.
-
-# Windows programs (triage and understanding)
-- Safety scan first: strings and imports for `cmd /c`, encoded PowerShell, format or delete commands, Run keys, startup writes and unknown URLs. If a trap or malware shows up, neutralize it before anything else and tell the user.
-- Triage: a .NET binary (CLR header) decompiles to readable C# with `ilspycmd`; a native one needs a disassembler (rizin, Ghidra headless); a packed one gets unpacked first (`upx -d`).
-- Cheap markers before any disassembly: PyInstaller (`pyi-`), Electron (`app.asar`), JAR and WebView `assets/www` all open into readable source.
-- Always work on a copy; the original stays as `.bak`. Keep what it is, what you changed and where in `MOD_NOTES.md`.
