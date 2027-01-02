@@ -114,6 +114,33 @@ if (-not (Test-Path $agents)) {
   Write-Host "==> Memory (AGENTS.md) deployed" -ForegroundColor Green
 }
 
+# --- 4a. Memory v4 migration (same one-time rewrite as install.sh) ---
+# The old rules made this file grow without limit and it rides in every request.
+# Rewrite = new compact rules + the user's own data sections (capped at 6 KB);
+# the old file is kept as AGENTS.md.bak-<timestamp>.
+$v4 = "Memory budget (v4)"
+if ((Test-Path $agents) -and -not (Select-String -Path $agents -Pattern $v4 -SimpleMatch -Quiet)) {
+  $tmp = Join-Path $env:TEMP "zyvo-agents-v4.md"
+  Invoke-WebRequest "https://raw.githubusercontent.com/$repo/main/config/AGENTS.md" -OutFile $tmp -UseBasicParsing
+  if ((Test-Path $tmp) -and (Select-String -Path $tmp -Pattern $v4 -SimpleMatch -Quiet)) {
+    $bak = "$agents.bak-$(Get-Date -Format 'yyyyMMdd-HHmmss')"
+    Copy-Item $agents $bak
+    $old = [IO.File]::ReadAllText($agents)
+    $tpl = [IO.File]::ReadAllText($tmp)
+    $data = [regex]::Match($old, '(?ms)^## User[ \t]*\r?$.*?(?=^## (?:Codebase memory \(zyvo\)|How to treat the user|First-session rule|Auto-memory protocol)|\z)').Value
+    if ($data.Length -gt 6000) { $data = $data.Substring(0, 6000) }
+    $cut = $tpl.IndexOf("`n## User")
+    if ($data -and $cut -gt 0) {
+      $new = $tpl.Substring(0, $cut).TrimEnd() + "`n`n" + $data.TrimEnd() + "`n"
+    } else {
+      $new = $tpl
+    }
+    [IO.File]::WriteAllText($agents, $new, (New-Object System.Text.UTF8Encoding($false)))
+    Write-Host ("==> Memory (AGENTS.md) migrated to the v4 budget (backup: " + (Split-Path $bak -Leaf) + ")") -ForegroundColor Green
+  }
+  Remove-Item $tmp -ErrorAction SilentlyContinue
+}
+
 # --- 4b. zyvo-update command: PC update = type `zyvo-update` ---
 $updateCmd = Join-Path $dest "zyvo-update.cmd"
 @'

@@ -31,6 +31,31 @@ function extract(messages: SessionV1.WithParts[]) {
   return paths
 }
 
+// zyvo: instruction files (AGENTS.md and friends) ride in EVERY request. A memory
+// file that grew to hundreds of KB is the single biggest context burner on
+// phones, so a file over the budget is sent as head + tail with a notice instead
+// of in full. The file on disk is never touched.
+export const INSTRUCTION_MAX_CHARS = 16_000
+const INSTRUCTION_HEAD_CHARS = 12_000
+const INSTRUCTION_TAIL_CHARS = 3_000
+
+export function capInstruction(filepath: string, content: string): string {
+  if (content.length <= INSTRUCTION_MAX_CHARS) return content
+  let head = content.slice(0, INSTRUCTION_HEAD_CHARS)
+  const lastBreak = head.lastIndexOf("\n")
+  if (lastBreak > INSTRUCTION_HEAD_CHARS - 2_000) head = head.slice(0, lastBreak)
+  let tail = content.slice(content.length - INSTRUCTION_TAIL_CHARS)
+  const firstBreak = tail.indexOf("\n")
+  if (firstBreak >= 0 && firstBreak < 500) tail = tail.slice(firstBreak + 1)
+  const sizeKb = Math.round(content.length / 1024)
+  const skippedKb = Math.round((content.length - head.length - tail.length) / 1024)
+  return [
+    head,
+    `[zyvo: ${filepath} is ${sizeKb} KB, too large to load in full. The middle ~${skippedKb} KB is NOT in your context — do not assume you know it. If this is a memory file you maintain, move older details into the vault and keep the file under 16 KB.]`,
+    tail,
+  ].join("\n\n")
+}
+
 export interface Interface {
   readonly clear: (messageID: MessageID) => Effect.Effect<void>
   readonly systemPaths: () => Effect.Effect<Set<string>, FSUtil.Error>
@@ -89,7 +114,15 @@ export const layer: Layer.Layer<
     })
 
     const read = Effect.fnUntraced(function* (filepath: string) {
-      return yield* fs.readFileString(filepath).pipe(Effect.catch(() => Effect.succeed("")))
+      const content = yield* fs.readFileString(filepath).pipe(Effect.catch(() => Effect.succeed("")))
+      if (content.length > INSTRUCTION_MAX_CHARS) {
+        yield* Effect.logWarning("instruction file exceeds the context budget; only head and tail are sent", {
+          filepath,
+          chars: content.length,
+          limit: INSTRUCTION_MAX_CHARS,
+        })
+      }
+      return capInstruction(filepath, content)
     })
 
     const fetch = Effect.fnUntraced(function* (url: string) {

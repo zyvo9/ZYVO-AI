@@ -246,10 +246,15 @@ if [ ! -f "$AGENTS_FILE" ]; then
   fi
 fi
 
+# v4 memory budget: once a file carries the v4 marker, none of the legacy
+# append/upgrade steps below may touch it (they would re-add the old rules).
+V4_MARK="Memory budget (v4)"
+agents_has_v4() { grep -q "$V4_MARK" "$AGENTS_FILE" 2>/dev/null; }
+
 # Older installs got AGENTS.md before the codebase-memory rules existed —
 # append the rules section if the marker is missing (never touch memories).
 RULES_URL="https://raw.githubusercontent.com/${GITHUB_REPO}/main/config/agents-codebase-rules.md"
-if [ -f "$AGENTS_FILE" ] && ! grep -q "Codebase memory (zyvo)" "$AGENTS_FILE" 2>/dev/null; then
+if [ -f "$AGENTS_FILE" ] && ! agents_has_v4 && ! grep -q "Codebase memory (zyvo)" "$AGENTS_FILE" 2>/dev/null; then
   if curl -fsSL "$RULES_URL" -o "$AGENTS_FILE.tmp2" 2>/dev/null && [ -s "$AGENTS_FILE.tmp2" ]; then
     printf '
 ' >> "$AGENTS_FILE"
@@ -261,7 +266,7 @@ fi
 
 # Older installs: append the user-treatment rules if the marker is missing
 USER_RULES_URL="https://raw.githubusercontent.com/${GITHUB_REPO}/main/config/user-treatment-rules.md"
-if [ -f "$AGENTS_FILE" ] && ! grep -q "How to treat the user" "$AGENTS_FILE" 2>/dev/null; then
+if [ -f "$AGENTS_FILE" ] && ! agents_has_v4 && ! grep -q "How to treat the user" "$AGENTS_FILE" 2>/dev/null; then
   if curl -fsSL "$USER_RULES_URL" -o "$AGENTS_FILE.tmp3" 2>/dev/null && [ -s "$AGENTS_FILE.tmp3" ]; then
     printf '
 ' >> "$AGENTS_FILE"
@@ -273,7 +278,7 @@ fi
 
 # Older installs: upgrade AGENTS.md to the v2 auto-memory protocol (marker check)
 MEM2_URL="https://raw.githubusercontent.com/${GITHUB_REPO}/main/config/agents-memory-upgrade.md"
-if [ -f "$AGENTS_FILE" ] && ! grep -q "Auto-memory protocol" "$AGENTS_FILE" 2>/dev/null; then
+if [ -f "$AGENTS_FILE" ] && ! agents_has_v4 && ! grep -q "Auto-memory protocol" "$AGENTS_FILE" 2>/dev/null; then
   if curl -fsSL "$MEM2_URL" -o "$AGENTS_FILE.tmp4" 2>/dev/null && [ -s "$AGENTS_FILE.tmp4" ]; then
     printf '\n' >> "$AGENTS_FILE"
     cat "$AGENTS_FILE.tmp4" >> "$AGENTS_FILE"
@@ -285,7 +290,7 @@ fi
 # v3 upgrade: BRAIN FIRST playbooks rule for installs that predate it
 # (v2 marker is already present on those, so the check above skips — this
 # one extracts ONLY the BRAIN FIRST section, no duplicated v2 content)
-if [ -f "$AGENTS_FILE" ] && ! grep -q "BRAIN FIRST" "$AGENTS_FILE" 2>/dev/null; then
+if [ -f "$AGENTS_FILE" ] && ! agents_has_v4 && ! grep -q "BRAIN FIRST" "$AGENTS_FILE" 2>/dev/null; then
   if curl -fsSL "$MEM2_URL" -o "$AGENTS_FILE.tmp5" 2>/dev/null && [ -s "$AGENTS_FILE.tmp5" ]; then
     printf '\n' >> "$AGENTS_FILE"
     awk '/^## .*BRAIN FIRST/{f=1} /^### First-session rule/{f=0} f' "$AGENTS_FILE.tmp5" >> "$AGENTS_FILE"
@@ -304,10 +309,34 @@ if [ -f "$AGENTS_FILE" ] && grep -q "Known user facts (seeded" "$AGENTS_FILE" 2>
 fi
 if [ -f "$AGENTS_FILE" ] && grep -q "Moradmd\|Windows Credential Manager\|Dev machine: Windows 10 PC\|নাম/handle" "$AGENTS_FILE" 2>/dev/null; then
   sed -i '/Moradmd/d; /Windows Credential Manager/d; /Dev machine: Windows 10 PC/d; /full dossier lives in the vault/d; /github.com\/zyvoai\/ZYVO-AI/d; /নাম\/handle: \*\*Morad\*\*/d' "$AGENTS_FILE"
-  if ! grep -q "First-session rule" "$AGENTS_FILE" 2>/dev/null; then
+  if ! agents_has_v4 && ! grep -q "First-session rule" "$AGENTS_FILE" 2>/dev/null; then
     printf '\n## First-session rule (name & identity)\n\nNEVER assume or hardcode any user name — every zyvo user is a\ndifferent person. In the FIRST conversation, gently ask what the user\nwants to be called (once, naturally), then save it in the User section.\nDo not address them by any name until they give one.\n' >> "$AGENTS_FILE"
   fi
   info "personal data stripped from memory (agent learns each user's name)"
+fi
+
+# v4 memory budget (one-time migration for existing installs): the old rules
+# (auto-memory on every turn, ask-the-name, persona block, playbook scan) made
+# this file grow without limit, and it rides in EVERY request. Rewrite = the new
+# compact rules + the user's own data sections (User ... Notes, capped at 6 KB).
+# The old file is kept as AGENTS.md.bak-<timestamp> — nothing is lost.
+if [ -f "$AGENTS_FILE" ] && ! agents_has_v4; then
+  if curl -fsSL "$AGENTS_URL" -o "$AGENTS_FILE.v4" 2>/dev/null && [ -s "$AGENTS_FILE.v4" ] && grep -q "$V4_MARK" "$AGENTS_FILE.v4"; then
+    BK="${AGENTS_FILE}.bak-$(date +%Y%m%d-%H%M%S)"
+    cp "$AGENTS_FILE" "$BK"
+    DATA="$(awk '/^## User[[:space:]]*$/{f=1} /^## Codebase memory \(zyvo\)[[:space:]]*$/{f=0} /^## How to treat the user/{f=0} /^## First-session rule/{f=0} /^## Auto-memory protocol/{f=0} f' "$AGENTS_FILE" | head -c 6000)"
+    {
+      awk '/^## User[[:space:]]*$/{exit} {print}' "$AGENTS_FILE.v4"
+      if [ -n "$DATA" ]; then
+        printf '\n%s\n' "$DATA"
+      else
+        awk '/^## User[[:space:]]*$/{f=1} f' "$AGENTS_FILE.v4"
+      fi
+    } > "$AGENTS_FILE.v4.new"
+    mv "$AGENTS_FILE.v4.new" "$AGENTS_FILE"
+    info "AGENTS.md migrated to the v4 memory budget (old file kept as $(basename "$BK"))"
+  fi
+  rm -f "$AGENTS_FILE.v4"
 fi
 
 # Legacy config cleanup — pre-rebrand installs wrote ~/.config/opencode/
